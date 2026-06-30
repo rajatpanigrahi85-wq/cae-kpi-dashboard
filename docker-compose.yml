@@ -1,0 +1,70 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: cae-kpi-postgres
+    environment:
+      POSTGRES_USER: ${DB_USER:-cae_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-cae_password}
+      POSTGRES_DB: ${DB_NAME:-cae_kpi_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-cae_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cae-network
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: cae-kpi-backend
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-cae_user}
+      DB_PASSWORD: ${DB_PASSWORD:-cae_password}
+      DB_NAME: ${DB_NAME:-cae_kpi_db}
+      PORT: 5000
+      JWT_SECRET: ${JWT_SECRET:-your-secret-key-change-in-production}
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend/src:/app/src
+    networks:
+      - cae-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: cae-kpi-frontend
+    environment:
+      REACT_APP_API_URL: ${REACT_APP_API_URL:-http://localhost:5000/api}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend/src:/app/src
+    networks:
+      - cae-network
+
+volumes:
+  postgres_data:
+
+networks:
+  cae-network:
+    driver: bridge
